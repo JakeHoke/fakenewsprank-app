@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node tests/review-flow.test.mjs",
+    "build": "node scripts/build.mjs"
+  }
+}

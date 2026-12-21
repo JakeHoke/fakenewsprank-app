@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Edit Article — FakeNewsPrank</title>
   <link rel="stylesheet" href="./css/styles.css" />
+  <link rel="stylesheet" href="./css/review-flow.css" />
 </head>
 <body>
 
@@ -52,6 +53,15 @@
   <div id="app-content" style="display:none">
     <div id="shell-header"></div>
 
+    <section class="review-flow" aria-label="Article creation progress">
+      <h1 id="review-heading">Review your article</h1>
+      <p id="review-description">Read your fictional story while the image options generate in the background.</p>
+      <nav class="review-steps" aria-label="Creation steps">
+        <button id="review-text-step" type="button" class="review-step" aria-current="step">1. Review text</button>
+        <button id="review-image-step" type="button" class="review-step" disabled>2. Choose image</button>
+      </nav>
+      <p id="review-progress" class="review-progress" role="status" aria-live="polite">Generating article text…</p>
+    </section>
     <!-- Two-column edit layout -->
     <div class="edit-layout">
 
@@ -59,7 +69,7 @@
       <div class="edit-main">
 
         <!-- Hero image — always present, starts as placeholder -->
-        <div class="hero-image-wrapper">
+        <div class="hero-image-wrapper" id="review-hero" hidden>
           <img
             id="hero-image"
             class="hero-image"
@@ -70,7 +80,7 @@
         </div>
 
         <!-- Article content card -->
-        <div class="article-preview">
+        <div class="article-preview" id="review-copy">
           <!-- Skeleton shown while article text is loading -->
           <div id="article-skeleton">
             <div class="skeleton skeleton-line short" style="margin-bottom:1rem;width:80px"></div>
@@ -124,7 +134,7 @@
         </div>
 
         <!-- Image picker panel -->
-        <div class="sidebar-panel">
+        <div class="sidebar-panel" id="review-picker" hidden>
           <div class="sidebar-panel-title">Choose Hero Image</div>
 
           <!-- Skeleton while images are loading -->
@@ -143,11 +153,13 @@
 
         <!-- Actions panel -->
         <div class="sidebar-panel sidebar-actions">
+          <button id="review-next" class="btn btn-primary" type="button" disabled>Continue to images →</button>
+          <button id="review-back" class="btn btn-secondary" type="button" hidden>← Back to article</button>
           <button
             id="reroll-btn"
             class="btn btn-warning"
             title="Spend 1 credit to generate 4 new image options"
-            disabled
+            hidden disabled
           >
             🎲 Reroll Images (1 credit)
           </button>
@@ -157,7 +169,7 @@
           <button
             id="publish-btn"
             class="btn btn-success"
-            disabled
+            hidden disabled
           >
             🚀 Publish
           </button>
@@ -199,6 +211,8 @@
       httpsCallable,
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 
+    import { reviewControls } from "./js/review-flow.js";
+
     // ── DOM refs ─────────────────────────────────────────────────
     const heroImage       = document.getElementById("hero-image");
     const heroPlaceholder = document.getElementById("hero-placeholder");
@@ -231,6 +245,44 @@
     // then only updated by user clicks — never overwritten by onSnapshot.
     let localSelectedIndex = null;
     let thumbnailSignature = null;
+    let reviewStage = "text";
+
+    const reviewNext = document.getElementById("review-next");
+    const reviewBack = document.getElementById("review-back");
+    const reviewTextStep = document.getElementById("review-text-step");
+    const reviewImageStep = document.getElementById("review-image-step");
+    function setReviewStage(stage) {
+      if (stage === "image" && !reviewControls(currentData, reviewStage).canContinue) return;
+      reviewStage = stage;
+      syncReviewStage();
+      document.getElementById("review-heading").scrollIntoView({block:"start",behavior:"auto"});
+    }
+    function syncReviewStage() {
+      const state = reviewControls(currentData, reviewStage);
+      const image = reviewStage === "image";
+      document.getElementById("review-copy").hidden = image;
+      document.getElementById("review-hero").hidden = !image;
+      document.getElementById("review-picker").hidden = !image;
+      reviewNext.hidden = image;
+      reviewNext.disabled = !state.canContinue;
+      reviewBack.hidden = !image;
+      reviewImageStep.disabled = !state.canContinue;
+      reviewTextStep.toggleAttribute("aria-current", !image);
+      reviewImageStep.toggleAttribute("aria-current", image);
+      if (!image) reviewTextStep.setAttribute("aria-current","step");
+      else reviewImageStep.setAttribute("aria-current","step");
+      publishBtn.hidden = !image;
+      publishBtn.disabled = !state.canPublish;
+      rerollBtn.hidden = !image;
+      rerollBtn.disabled = !state.canReroll;
+      document.getElementById("review-heading").textContent = image ? "Choose your article image" : "Review your article";
+      document.getElementById("review-description").textContent = image ? "Choose an illustration for your fictional story, then publish when both parts are ready." : "Read your fictional story while the image options generate in the background.";
+      document.getElementById("review-progress").textContent = state.message;
+    }
+    reviewNext.addEventListener("click", () => setReviewStage("image"));
+    reviewImageStep.addEventListener("click", () => setReviewStage("image"));
+    reviewBack.addEventListener("click", () => setReviewStage("text"));
+    reviewTextStep.addEventListener("click", () => setReviewStage("text"));
 
     // ── Init ─────────────────────────────────────────────────────
     log("Initializing protected page…");
@@ -350,6 +402,7 @@
       // ── Save draft always available ──
       draftBtn.disabled = data.status !== "draft";
       if (data.status !== "draft") rerollBtn.disabled = true;
+      syncReviewStage();
     }
 
     // ── renderArticleText() ──────────────────────────────────────
@@ -592,6 +645,7 @@
 
     publishConfirm.addEventListener("click", async () => {
       publishModal.classList.remove("open");
+      if (!reviewControls(currentData, reviewStage).canPublish) return;
       publishBtn.disabled   = true;
       publishBtn.textContent = "Publishing…";
       log("Calling publishArticle callable…");
