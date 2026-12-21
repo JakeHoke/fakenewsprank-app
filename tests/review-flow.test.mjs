@@ -25,3 +25,38 @@ assert.equal(normal.requiresHumanApproval,true);
 assert.equal(normal.canModifyContent,false);
 assert.ok(!normal.summary.includes("DELETE"));
 console.log("Stage gating and advisory takedown triage tests passed.");
+
+const { readFile } = await import("node:fs/promises");
+const { runInNewContext } = await import("node:vm");
+
+// Exercise the actual Drafts entry-point module with synthetic Firebase and DOM.
+const draftsHtml = await readFile(new URL("../drafts.html", import.meta.url), "utf8");
+const draftScript = draftsHtml.match(/<script type="module">([\s\S]*?)<\/script>/)?.[1];
+assert.ok(draftScript, "Drafts should still render its authenticated list");
+assert.doesNotMatch(draftScript, /\bpublishArticle\b|\bhttpsCallable\b|firebase-functions\.js|\.publish-btn/);
+
+const nodes = new Map(["articles-loading", "articles-empty", "articles-list"].map(
+  id => [id, {style:{}, children:[], appendChild(node) { this.children.push(node); }}]
+));
+const draftId = "draft_123";
+const draftDocument = {id: draftId, data: () => ({title:"Parody", excerpt:"Fiction"})};
+const clauses = [];
+await runInNewContext(`(async () => {${draftScript.replace(/^\s*import\s+[^;]*;/gm, "")}\n})()`, {
+  document: {
+    getElementById: id => nodes.get(id),
+    createElement: tag => ({tag})
+  },
+  initShell: async () => ({uid:"owner-1"}),
+  db: {},
+  collection: (_, path) => path,
+  query: (path, ...filters) => clauses.push(path, ...filters),
+  where: (...args) => args.join(":"),
+  orderBy: (...args) => args.join(":"),
+  getDocs: async () => ({size:1, empty:false, forEach: callback => callback(draftDocument)}),
+});
+assert.deepEqual(clauses, ["articles", "authorUid:==:owner-1", "status:==:draft", "createdAt:desc"]);
+const [draftCard] = nodes.get("articles-list").children;
+assert.ok(draftCard);
+assert.match(draftCard.innerHTML, /<a href="\/edit\?id=draft_123"[^>]*>\s*Resume review\s*<\/a>/);
+assert.doesNotMatch(draftCard.innerHTML, /<button\b|>\s*Publish\s*</i);
+console.log("Draft list resumes review without a direct publish action.");

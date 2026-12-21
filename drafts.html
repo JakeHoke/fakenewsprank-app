@@ -47,11 +47,10 @@
 
   <script type="module">
     import { initShell } from "./js/app-shell.js";
-    import { db, functions } from "./js/firebase.js";
+    import { db } from "./js/firebase.js";
     import {
       collection, query, where, orderBy, getDocs
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-    import { httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 
     const LOG_ENABLED = false;
     function log(...args) {
@@ -106,49 +105,11 @@
             </p>
             <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
               <a href="/edit?id=${encodeURIComponent(id)}" class="btn btn-primary" style="width:auto; padding:0.4rem 0.9rem; font-size:0.85rem;">
-                Edit
+                Resume review
               </a>
-              <button
-                class="btn btn-secondary publish-btn"
-                data-id="${escapeHtml(id)}"
-                style="width:auto; padding:0.4rem 0.9rem; font-size:0.85rem;"
-              >
-                Publish
-              </button>
             </div>
           `;
           listEl.appendChild(card);
-        });
-
-        // ── Wire up Publish buttons ─────────────────────────────────────────
-        listEl.querySelectorAll(".publish-btn").forEach((btn) => {
-          btn.addEventListener("click", async () => {
-            const articleId = btn.dataset.id;
-            btn.disabled = true;
-            btn.textContent = "Publishing…";
-            log("Publishing article via publishArticle callable:", articleId);
-
-            try {
-              const publishArticle = httpsCallable(functions, "publishArticle", { timeout: 60000 });
-              await publishArticle({ articleId });
-              log("Published:", articleId);
-              // Remove the card from the list
-              btn.closest(".card").remove();
-              // Show empty state if no cards remain
-              if (listEl.children.length === 0) {
-                listEl.style.display = "none";
-                emptyEl.style.display = "block";
-              }
-            } catch (err) {
-              console.error("[drafts.html] Failed to publish article:", err);
-              btn.disabled = false;
-              btn.textContent = "Publish";
-              const msg = err.code === "functions/failed-precondition"
-                ? (err.message || "Article must have text and images generated. Open Edit first.")
-                : "Failed to publish. Please try again.";
-              alert(msg);
-            }
-          });
         });
       }
     } catch (err) {
