@@ -1,0 +1,30 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Each allowed field is scalar. An accidental extra or nested field fails closed.
+    // Content moderation and redaction remain publishing-service responsibilities.
+    function isPublicProjection() {
+      let story = resource.data;
+      return story.keys().hasAll(['status', 'title', 'description', 'bodyText', 'publishedAt'])
+        && story.keys().hasOnly(['status', 'title', 'description', 'bodyText', 'publishedAt', 'imageKey'])
+        && story.status == 'published'
+        && story.title is string && story.title.size() > 0 && story.title.size() <= 180
+        && story.description is string && story.description.size() <= 400
+        && story.bodyText is string && story.bodyText.size() > 0 && story.bodyText.size() <= 100000
+        && story.publishedAt is timestamp
+        && story.get('imageKey', '') is string
+        && story.get('imageKey', '').size() <= 128;
+    }
+
+    // The browser never reads or writes drafts, jobs, credits, reports or evidence directly.
+    // Private records go through the authenticated backend, even for the document owner.
+    match /publicArticles/{articleId} {
+      allow get: if isPublicProjection();
+    }
+    // Reports, evidence, provider jobs, payment events and ledgers use backend-only paths.
+    // No client write, collection-group access, or implicit moderation/admin claim bypass.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

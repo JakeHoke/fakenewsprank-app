@@ -1,0 +1,4 @@
+:root{font:1rem/1.55 system-ui,sans-serif;color:#18233a;background:#f2f5f9}
+body{margin:0;padding:1rem}main{max-width:42rem;margin:3rem auto;padding:clamp(1rem,4vw,2rem);background:#fff;border-radius:1rem}
+h1,h2{line-height:1.2}.options{display:flex;gap:.75rem;flex-wrap:wrap}.options button{flex:1 1 12rem;min-height:2.75rem;font:inherit;font-weight:600;background:#fff;color:#152751;border:2px solid #315b9a;border-radius:.5rem;padding:.5rem 1rem}
+a{color:#064484}a:focus-visible,button:focus-visible{outline:3px solid #bd5515;outline-offset:3px}
