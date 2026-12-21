@@ -268,7 +268,7 @@
           // Content moderation rejection — surface the AI's reason directly
           showError(err.message);
         } else if (err.code === "functions/failed-precondition") {
-          showError("You don't have enough credits. Purchase more credits and try again.");
+          showError("You don't have enough credits to generate an article. New purchases are temporarily paused.");
         } else if (err.code === "functions/unauthenticated") {
           showError("Session expired — please refresh the page and try again.");
         } else {
