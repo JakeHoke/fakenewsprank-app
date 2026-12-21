@@ -1,0 +1,42 @@
+name: FakeNewsPrank v2 CI
+
+on:
+  push:
+    branches: [rebuild/v2-server-rendered]
+    paths:
+      - 'v2/**'
+      - '.github/workflows/fakenewsprank-v2-ci.yml'
+  pull_request:
+    paths:
+      - 'v2/**'
+      - '.github/workflows/fakenewsprank-v2-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Worker, app unit tests and demo Firebase rules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check Worker syntax and run v2 tests
+        shell: bash
+        run: |
+          node --version
+          node --check v2/worker.mjs
+          find v2 -path v2/firebase -prune -o -type f -name '*.test.mjs' -print0 \
+            | xargs -0 -r node --test
+      - name: Test Firestore and Storage rules in isolated emulators
+        shell: bash
+        working-directory: v2/firebase
+        run: |
+          export JAVA_HOME="${JAVA_HOME_21_X64:?Java 21 is required}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          java -version
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm test

@@ -1,0 +1,10 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // All client access is intentionally denied. A guarded backend streams or accepts
+    // objects after authorization. No SDK download URLs/tokens are issued by this proposal.
+    match /{object=**} {
+      allow read, write: if false;
+    }
+  }
+}
