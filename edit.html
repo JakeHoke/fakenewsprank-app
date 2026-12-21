@@ -181,7 +181,7 @@
   ================================================================ -->
   <script type="module">
     // ── Logging ─────────────────────────────────────────────────
-    const LOG_ENABLED = true;
+    const LOG_ENABLED = false;
     function log(...args) {
       if (LOG_ENABLED) console.log("[edit.html]", ...args);
     }
@@ -223,12 +223,14 @@
     let currentUser        = null;
     let articleId          = null;
     let currentData        = null;
+    let generationStarted  = false;
     let generationActive   = false; // prevents double-calling generateContent
     let unsubscribe        = null;  // Firestore listener
     // localSelectedIndex is the source of truth for the UI.
     // It is initialized once from Firestore when images first arrive,
     // then only updated by user clicks — never overwritten by onSnapshot.
     let localSelectedIndex = null;
+    let thumbnailSignature = null;
 
     // ── Init ─────────────────────────────────────────────────────
     log("Initializing protected page…");
@@ -239,7 +241,7 @@
     const params  = new URLSearchParams(window.location.search);
     articleId     = params.get("id");
 
-    if (!articleId) {
+    if (!articleId || !/^[A-Za-z0-9_-]{1,128}$/.test(articleId)) {
       log("No articleId in URL — redirecting to /create");
       window.location.replace("/create");
       throw new Error("No articleId"); // halt script
@@ -250,17 +252,27 @@
     // ── Start Firestore real-time listener ────────────────────────
     const articleRef = doc(db, "articles", articleId);
 
-    unsubscribe = onSnapshot(articleRef, (snap) => {
+    unsubscribe = onSnapshot(articleRef, { includeMetadataChanges: true }, (snap) => {
       if (!snap.exists()) {
         log("Article doc not found.");
         showStatusError("Article not found.");
         return;
       }
 
-      currentData = snap.data();
-      log("Firestore snapshot received. generationStatus:", JSON.stringify(currentData.generationStatus));
-
-      renderArticle(currentData);
+      const data = snap.data();
+      if (data.authorUid !== currentUser.uid || data.status === "restricted") {
+        currentData = null;
+        showStatusError("This article is unavailable.");
+        [publishBtn, draftBtn, rerollBtn].forEach(button => button.disabled = true);
+        return;
+      }
+      currentData = data;
+      renderArticle(data);
+      const status = data.generationStatus || {};
+      if (!snap.metadata.fromCache && data.status === "draft" && (status.article !== "complete" || status.images !== "complete") && !generationStarted) {
+        generationStarted = true;
+        void kickOffGeneration();
+      }
     }, (err) => {
       console.error("[edit.html] onSnapshot error:", err);
       showStatusError("Failed to load article: " + err.message);
@@ -270,7 +282,7 @@
     // This runs in parallel with the onSnapshot listener.
     // The server updates Firestore as each part completes,
     // and the listener above re-renders each time.
-    kickOffGeneration();
+    window.addEventListener('pagehide', () => unsubscribe?.(), { once: true });
 
     // ── kickOffGeneration() ──────────────────────────────────────
     // Calls the generateContent Cloud Function.
@@ -336,7 +348,8 @@
       publishBtn.disabled = !bothComplete;
 
       // ── Save draft always available ──
-      draftBtn.disabled = false;
+      draftBtn.disabled = data.status !== "draft";
+      if (data.status !== "draft") rerollBtn.disabled = true;
     }
 
     // ── renderArticleText() ──────────────────────────────────────
@@ -407,7 +420,10 @@
 
       // ── Thumbnail grid ──
       // Rebuild when the image set changes (new roll or first load)
-      const needsRebuild = thumbsGrid.children.length !== imageOptions.length;
+      if (!Number.isInteger(localSelectedIndex) || !imageOptions[localSelectedIndex]) localSelectedIndex = 0;
+      const signature = JSON.stringify(imageOptions.map(opt => [opt.url, opt.alt, opt.promptGroup]));
+      const needsRebuild = thumbnailSignature !== signature || thumbsGrid.children.length !== imageOptions.length;
+      if (needsRebuild) thumbnailSignature = signature;
       if (needsRebuild) {
         thumbsSkeleton.style.display = "none";
         thumbsGrid.style.display     = "";
@@ -420,6 +436,8 @@
 
           const img = document.createElement("img");
           img.src   = opt.url;
+          img.loading = "lazy";
+          img.decoding = "async";
           img.alt   = opt.alt || `Image option ${idx + 1}`;
 
           const label = document.createElement("span");
@@ -448,19 +466,20 @@
     function applyHeroImage(imageOptions, idx) {
       const opt = imageOptions?.[idx];
       if (!opt?.url) return;
-      heroImage.src    = opt.url;
       heroImage.alt    = opt.alt || "Article hero image";
       heroImage.onload = () => {
         heroPlaceholder.style.display = "none";
         heroImage.classList.remove("loading");
       };
-      heroImage.onerror = () => log("Hero image failed to load:", opt.url);
+      heroImage.onerror = () => showStatusError("Image failed to load. Please choose another image or retry.");
+      heroImage.src = opt.url;
+      if (heroImage.complete && heroImage.naturalWidth > 0) heroImage.onload();
       log("applyHeroImage: idx", idx, "url", opt.url.substring(0, 60));
     }
 
     // ── selectThumbnail() ────────────────────────────────────────
     function selectThumbnail(idx) {
-      if (!currentData?.imageOptions?.[idx]) return;
+      if (currentData?.status !== "draft" || !currentData?.imageOptions?.[idx]) return;
 
       log("Thumbnail selected:", idx);
 
@@ -508,6 +527,7 @@
 
       // Reset local selection so the new image set auto-initializes
       localSelectedIndex = null;
+      thumbnailSignature = null;
 
       // Reset hero to placeholder while new images generate
       heroPlaceholder.style.display = "";
@@ -529,6 +549,7 @@
       } catch (err) {
         console.error("[edit.html] rerollImages error:", err);
         rerollBtn.disabled = false;
+        if (currentData?.imageOptions?.length) renderThumbnails(currentData.imageOptions, currentData.selectedImageIndex);
 
         if (err.code === "functions/failed-precondition") {
           showStatusError("Not enough credits to reroll.");

@@ -20,7 +20,7 @@ import { db }          from "./firebase.js";
 import { doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // ── Logging flag ─────────────────────────────────────────────
-const SHELL_LOGGING = true;
+const SHELL_LOGGING = false;
 
 function log(...args) {
   if (SHELL_LOGGING) console.log("[app-shell.js]", ...args);
@@ -36,7 +36,7 @@ async function fetchCredits(uid) {
     return balance;
   } catch (err) {
     console.error("[app-shell.js] fetchCredits error:", err);
-    return 0;
+    return null;
   }
 }
 
@@ -72,10 +72,10 @@ function hydrateHeader(userEmail, credits) {
 
   // Credits balance
   const creditsEl = document.getElementById("header-credits-count");
-  if (creditsEl) creditsEl.textContent = credits;
+  if (creditsEl) creditsEl.textContent = credits === null ? 'Unavailable' : credits;
 
   // Active nav link — match current path segment to data-nav attribute
-  const segment = window.location.pathname.replace(/^\//, "").replace(/\/$/, "") || "dashboard";
+  const segment = window.location.pathname.replace(/^\//, "").replace(/\/$/, "").replace(/\.html$/, "") || "dashboard";
   document.querySelectorAll(".nav-link[data-nav]").forEach((link) => {
     link.classList.toggle("active", link.dataset.nav === segment);
   });

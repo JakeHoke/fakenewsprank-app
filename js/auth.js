@@ -12,7 +12,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
 // ── Logging flag ─────────────────────────────────────────────
-const AUTH_LOGGING = true;
+const AUTH_LOGGING = false;
 
 function log(...args) {
   if (AUTH_LOGGING) console.log("[auth.js]", ...args);
