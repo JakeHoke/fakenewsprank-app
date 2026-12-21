@@ -29,11 +29,13 @@
 
       <!-- Success / cancel banners — shown based on ?success or ?canceled params -->
       <div id="banner-success" class="alert alert-success" style="display:none; max-width:600px; margin-bottom:1.5rem;">
-        Payment successful! Your credits have been added — it may take a few seconds to reflect.
+        Checkout returned to this page. Your credit balance is not confirmed by this message. If credits are missing, contact support.
       </div>
       <div id="banner-cancel" class="alert alert-error" style="display:none; max-width:600px; margin-bottom:1.5rem;">
-        Payment canceled. No charge was made.
+        Checkout was canceled or interrupted. Check your Stripe receipt or contact support if you were charged.
       </div>
+
+      <div class="alert" role="status" style="max-width:600px;margin-bottom:1.5rem;">New purchases are temporarily paused during maintenance. Existing credits remain on your account. For a missing purchase or refund request, <a href="mailto:admin@techbizdevs.com">contact support</a>.</div>
 
       <!-- Pricing cards -->
       <div class="pricing-grid">
@@ -92,7 +94,7 @@
   <script type="module">
     import { initShell } from "./js/app-shell.js";
 
-    const LOG_ENABLED = true;
+    const LOG_ENABLED = false;
     function log(...args) {
       if (LOG_ENABLED) console.log("[credits.html]", ...args);
     }
@@ -119,7 +121,13 @@
     // ── Wire up Buy buttons — append client_reference_id to Payment Link ──
     // Stripe passes client_reference_id through to the webhook so we know
     // which Firestore user to credit after a successful payment.
+    const PURCHASES_PAUSED = true;
     document.querySelectorAll(".pricing-btn").forEach((btn) => {
+      if (PURCHASES_PAUSED) {
+        btn.disabled = true;
+        btn.textContent = "Temporarily unavailable";
+        return;
+      }
       btn.addEventListener("click", () => {
         const baseLink = btn.dataset.link;
 

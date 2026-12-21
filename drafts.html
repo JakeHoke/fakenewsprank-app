@@ -53,7 +53,7 @@
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
     import { httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 
-    const LOG_ENABLED = true;
+    const LOG_ENABLED = false;
     function log(...args) {
       if (LOG_ENABLED) console.log("[drafts.html]", ...args);
     }
@@ -89,7 +89,7 @@
           const id   = docSnap.id;
 
           const createdAt     = formatDate(data.createdAt);
-          const lastUpdated   = formatDate(data.lastUpdated);
+          const lastUpdated   = formatDate(data.updatedAt || data.lastUpdated);
 
           const card = document.createElement("div");
           card.className = "card";
@@ -105,12 +105,12 @@
               ${escapeHtml(data.excerpt || data.content?.slice(0, 100) || "No preview available.")}${data.content?.length > 100 ? "…" : ""}
             </p>
             <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
-              <a href="/edit?id=${id}" class="btn btn-primary" style="width:auto; padding:0.4rem 0.9rem; font-size:0.85rem;">
+              <a href="/edit?id=${encodeURIComponent(id)}" class="btn btn-primary" style="width:auto; padding:0.4rem 0.9rem; font-size:0.85rem;">
                 Edit
               </a>
               <button
                 class="btn btn-secondary publish-btn"
-                data-id="${id}"
+                data-id="${escapeHtml(id)}"
                 style="width:auto; padding:0.4rem 0.9rem; font-size:0.85rem;"
               >
                 Publish

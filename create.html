@@ -114,7 +114,7 @@
   ================================================================ -->
   <script type="module">
     // ── Logging ─────────────────────────────────────────────────
-    const LOG_ENABLED = true;
+    const LOG_ENABLED = false;
     function log(...args) {
       if (LOG_ENABLED) console.log("[create.html]", ...args);
     }
@@ -233,13 +233,14 @@
 
       try {
         // 1. Upload reference image to a temp path
-        const ext      = selectedFile.name.split(".").pop().toLowerCase() || "jpg";
+        const uploadFile = await optimizeUpload(selectedFile);
+        const ext = uploadFile.name.split(".").pop().toLowerCase() || "jpg";
         const tempPath = `temp/${currentUser.uid}/${Date.now()}/ref.${ext}`;
         const fileRef  = storageRef(storage, tempPath);
 
         log("Uploading image to:", tempPath);
-        await uploadBytes(fileRef, selectedFile, {
-          contentType: selectedFile.type,
+        await uploadBytes(fileRef, uploadFile, {
+          contentType: uploadFile.type,
         });
         log("Image uploaded.");
 
@@ -249,7 +250,7 @@
         const result = await initiateArticle({
           prompt,
           tempPath,
-          mimeType: selectedFile.type,
+          mimeType: uploadFile.type,
         });
 
         const { articleId } = result.data;
@@ -275,6 +276,28 @@
         }
       }
     });
+
+    // Reduce oversized camera images without changing PNG/GIF behavior.
+    // Keep the original if optimization is unsupported or not beneficial.
+    async function optimizeUpload(file) {
+      if (!file || file.size <= 1024 * 1024 || !["image/jpeg", "image/webp"].includes(file.type)) return file;
+      if (!("createImageBitmap" in window)) return file;
+      let bitmap;
+      try {
+        bitmap = await createImageBitmap(file);
+        const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return file;
+        ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, file.type, 0.84));
+        if (!blob || blob.type !== file.type || blob.size >= file.size) return file;
+        const ext = file.type === "image/webp" ? "webp" : "jpg";
+        return new File([blob], "reference." + ext, {type:blob.type});
+      } catch { return file; } finally { bitmap?.close(); }
+    }
 
     // ── Helpers ──────────────────────────────────────────────────
     function setGenerating(on) {
