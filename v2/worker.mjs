@@ -1,3 +1,4 @@
+import {draftForm,parseDraft} from "./draft-create.mjs";
 import {createConsentSettings} from "./consent/server-consent.mjs";
 
 const NAV = [
@@ -16,7 +17,7 @@ const appHeaders = {
   "X-Content-Type-Options": "nosniff",
   "X-Robots-Tag": "noindex",
 };
-const stylesheet = "body{max-width:50rem;margin:auto;padding:1.25rem;font:1rem/1.6 system-ui;color:#17213a;background:#f6f8fb}header,main,footer{margin:0 0 1rem;padding:1rem;background:white;border-radius:.75rem}nav{display:flex;flex-wrap:wrap;gap:1rem}a{color:#163990}h1{line-height:1.2}li{margin:.4rem 0}.consent-choices{display:flex;flex-wrap:wrap;gap:.75rem}.consent-choices button{flex:1 1 12rem;padding:.65rem;border:2px solid #315b9a;background:white;border-radius:.5rem;color:#17213a;font:inherit;font-weight:600}.consent-choices button:focus-visible{outline:3px solid #ad4900;outline-offset:3px}";
+const stylesheet = "body{max-width:50rem;margin:auto;padding:1.25rem;font:1rem/1.6 system-ui;color:#17213a;background:#f6f8fb}header,main,footer{margin:0 0 1rem;padding:1rem;background:white;border-radius:.75rem}nav{display:flex;flex-wrap:wrap;gap:1rem}a{color:#163990}h1{line-height:1.2}li{margin:.4rem 0}.consent-choices{display:flex;flex-wrap:wrap;gap:.75rem}.consent-choices button{flex:1 1 12rem;padding:.65rem;border:2px solid #315b9a;background:white;border-radius:.5rem;color:#17213a;font:inherit;font-weight:600}.consent-choices button:focus-visible{outline:3px solid #ad4900;outline-offset:3px}.draft-form{display:grid;gap:.5rem}.draft-form input,.draft-form textarea,.draft-form button{font:inherit;padding:.5rem}.draft-form button{justify-self:start}";
 function page(request, title, content, status = 200, authenticated = false, extraHeaders = {}) {
   const nav = authenticated ? '<nav aria-label="App">' + NAV.map(([href, label]) =>
     '<a href="' + href + '">' + label + '</a>').join("") + '</nav>' : "";
@@ -28,14 +29,23 @@ function go(location) {
 }
 const unavailable = request => page(request, "Service unavailable", "<p>This preview is not connected. No account data was loaded.</p>", 503);
 
-export function createApp({authenticate, listArticles, readArticle, readAccount, consentStore} = {}) {
+const draftHeaders={
+  "Content-Security-Policy":appHeaders["Content-Security-Policy"].replace("form-action 'none'","form-action 'self'"),
+  "Referrer-Policy":"same-origin",
+};
+
+export function createApp({authenticate, listArticles, readArticle, readAccount, consentStore, writeDraft} = {}) {
   const consentSettings=createConsentSettings({store:consentStore,page,headers:appHeaders});
   return async request => {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\.html$/, "");
     if(path==="/cookie-settings") return consentSettings(request);
-    if (!["GET", "HEAD"].includes(request.method)) {
-      return new Response(null,{status:405,headers:{...appHeaders,Allow:"GET, HEAD"}});
+    const draftPost=path==="/create" && request.method==="POST";
+    if (!draftPost && !["GET", "HEAD"].includes(request.method)) {
+      return new Response(null,{status:405,headers:{...appHeaders,Allow:path==="/create"?"GET, HEAD, POST":"GET, HEAD"}});
+    }
+    if (draftPost && (url.protocol!=="https:" || request.headers.get("origin")!==url.origin)) {
+      return page(request,"Request not accepted","<p>Submit the draft from this site’s secure create page.</p>",403);
     }
     if (path === "/app.css") return new Response(request.method === "HEAD" ? null : stylesheet, {
       headers:{...appHeaders,"Content-Type":"text/css; charset=utf-8"},
@@ -46,13 +56,25 @@ export function createApp({authenticate, listArticles, readArticle, readAccount,
     if (typeof authenticate !== "function") return unavailable(request);
     try {
       const user = await authenticate(request);
-      if (!user) return go("/login");
+      if (!user) return draftPost ? new Response(null,{status:303,headers:{...appHeaders,Location:"/login"}}) : go("/login");
       if (typeof user.uid !== "string" || !user.uid) return unavailable(request);
       switch (path) {
         case "/dashboard":
           return page(request,LABEL.get(path),'<p>Review your drafts or start a new fictional story.</p><p><a href="/create">Create an article</a> · <a href="/drafts">Review drafts</a></p>',200,true);
-        case "/create":
-          return page(request,LABEL.get(path),"<p>Start with a fictional idea and a photo you have permission to use. Saving and generation are not connected in this preview.</p>",200,true);
+        case "/create": {
+          const wired=typeof writeDraft==="function" && url.protocol==="https:";
+          const form=(message="",status=200)=>page(request,"Create",draftForm(message),status,true,draftHeaders);
+          if (!wired) {
+            if (draftPost) return unavailable(request);
+            return page(request,"Create","<p>Start with a fictional idea and a photo you have permission to use. Saving and generation are not connected in this preview.</p>",200,true);
+          }
+          if (!draftPost) return form();
+          const fields=await parseDraft(request);
+          if (fields.error) return form("The draft was not saved. Enter a valid headline and story within the field limits.",fields.error);
+          const saved=await writeDraft({authorUid:user.uid,status:"draft",title:fields.title,body:fields.body});
+          if (!safeId(saved?.id) || saved.authorUid!==user.uid || saved.status!=="draft") return unavailable(request);
+          return new Response(null,{status:303,headers:{...appHeaders,Location:"/edit?id="+encodeURIComponent(saved.id)}});
+        }
         case "/drafts":
         case "/published": {
           if (typeof listArticles !== "function") return unavailable(request);

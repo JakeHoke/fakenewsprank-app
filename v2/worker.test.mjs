@@ -44,7 +44,7 @@ test("private article ownership and status enforced; bad ID not queried",async()
   assert.equal((await app(request("/edit?id=%3C%3E",true))).status,404);
   assert.equal(calls.length,count);
 });
-test("HEAD is empty and POST is explicitly unsupported",async()=>{
+test("HEAD is empty and POST outside dedicated write routes is unsupported",async()=>{
   assert.equal(await (await app(request("/drafts",true,"HEAD"))).text(),"");
-  const r=await app(request("/create",true,"POST"));assert.equal(r.status,405);assert.equal(r.headers.get("allow"),"GET, HEAD");
+  const r=await app(request("/published",true,"POST"));assert.equal(r.status,405);assert.equal(r.headers.get("allow"),"GET, HEAD");
 });
