@@ -1,3 +1,5 @@
+import {createConsentSettings} from "./consent/server-consent.mjs";
+
 const NAV = [
   ["/dashboard", "Dashboard"], ["/create", "Create"], ["/drafts", "Drafts"],
   ["/published", "Published"], ["/account", "Account"], ["/credits", "Credits"],
@@ -14,25 +16,27 @@ const appHeaders = {
   "X-Content-Type-Options": "nosniff",
   "X-Robots-Tag": "noindex",
 };
-const stylesheet = "body{max-width:50rem;margin:auto;padding:1.25rem;font:1rem/1.6 system-ui;color:#17213a;background:#f6f8fb}header,main,footer{margin:0 0 1rem;padding:1rem;background:white;border-radius:.75rem}nav{display:flex;flex-wrap:wrap;gap:1rem}a{color:#163990}h1{line-height:1.2}li{margin:.4rem 0}";
-function page(request, title, content, status = 200, authenticated = false) {
+const stylesheet = "body{max-width:50rem;margin:auto;padding:1.25rem;font:1rem/1.6 system-ui;color:#17213a;background:#f6f8fb}header,main,footer{margin:0 0 1rem;padding:1rem;background:white;border-radius:.75rem}nav{display:flex;flex-wrap:wrap;gap:1rem}a{color:#163990}h1{line-height:1.2}li{margin:.4rem 0}.consent-choices{display:flex;flex-wrap:wrap;gap:.75rem}.consent-choices button{flex:1 1 12rem;padding:.65rem;border:2px solid #315b9a;background:white;border-radius:.5rem;color:#17213a;font:inherit;font-weight:600}.consent-choices button:focus-visible{outline:3px solid #ad4900;outline-offset:3px}";
+function page(request, title, content, status = 200, authenticated = false, extraHeaders = {}) {
   const nav = authenticated ? '<nav aria-label="App">' + NAV.map(([href, label]) =>
     '<a href="' + href + '">' + label + '</a>').join("") + '</nav>' : "";
-  const html = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + escape(title) + ' | FakeNewsPrank</title><link rel="stylesheet" href="/app.css"></head><body><header><strong>FakeNewsPrank</strong>' + nav + '</header><main id="main"><h1>' + escape(title) + '</h1>' + content + '</main><footer>Fictional parody, not real news.</footer></body></html>';
-  return new Response(request.method === "HEAD" ? null : html, {status,headers:{...appHeaders,"Content-Type":"text/html; charset=utf-8"}});
+  const html = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + escape(title) + ' | FakeNewsPrank</title><link rel="stylesheet" href="/app.css"></head><body><header><strong>FakeNewsPrank</strong>' + nav + '</header><main id="main"><h1>' + escape(title) + '</h1>' + content + '</main><footer>Fictional parody, not real news. <a href="/cookie-settings">Cookie settings</a></footer></body></html>';
+  return new Response(request.method === "HEAD" ? null : html, {status,headers:{...appHeaders,"Content-Type":"text/html; charset=utf-8",...extraHeaders}});
 }
 function go(location) {
   return new Response(null,{status:302,headers:{...appHeaders,Location:location}});
 }
 const unavailable = request => page(request, "Service unavailable", "<p>This preview is not connected. No account data was loaded.</p>", 503);
 
-export function createApp({authenticate, listArticles, readArticle, readAccount} = {}) {
+export function createApp({authenticate, listArticles, readArticle, readAccount, consentStore} = {}) {
+  const consentSettings=createConsentSettings({store:consentStore,page,headers:appHeaders});
   return async request => {
+    const url = new URL(request.url);
+    const path = url.pathname.replace(/\.html$/, "");
+    if(path==="/cookie-settings") return consentSettings(request);
     if (!["GET", "HEAD"].includes(request.method)) {
       return new Response(null,{status:405,headers:{...appHeaders,Allow:"GET, HEAD"}});
     }
-    const url = new URL(request.url);
-    const path = url.pathname.replace(/\.html$/, "");
     if (path === "/app.css") return new Response(request.method === "HEAD" ? null : stylesheet, {
       headers:{...appHeaders,"Content-Type":"text/css; charset=utf-8"},
     });
